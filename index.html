@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1427a5">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Telos Caixa">
+<title>Telos Store • Caixa</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/styles.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="logo">Telos Store<small id="deviceLabel">CAIXA DO EVENTO</small></div>
+  <span class="pill" id="netStatus">…</span>
+</header>
+<div id="banner" class="banner hidden" role="alert"></div>
+<noscript><div class="banner">Ative o JavaScript para usar o caixa.</div></noscript>
+<main>
+  <nav class="tabs" role="tablist">
+    <button class="active" data-tab="caixa" role="tab">Vender</button>
+    <button data-tab="estoque" role="tab">Estoque</button>
+    <button data-tab="relatorio" role="tab">Relatório</button>
+  </nav>
+
+  <section id="caixa">
+    <h1>Registrar venda</h1>
+    <p class="sub">Toque nos produtos para adicionar ao carrinho.</p>
+    <div class="notice">🎁 Comprou 3 camisas? Ganha 1 ecobag! O brinde é descontado do estoque automaticamente.</div>
+    <div class="panel"><h2>Produtos</h2><div class="productgrid" id="products"></div></div>
+    <div class="panel">
+      <h2>Venda atual</h2>
+      <div id="cart"></div>
+      <hr>
+      <div class="row between">
+        <div><div class="muted">Total a receber</div><div class="total" id="total">R$ 0,00</div><div class="muted" id="promo"></div></div>
+        <div class="field"><label for="payment">Pagamento</label><select id="payment"></select></div>
+      </div>
+      <button class="full" id="finish">Concluir venda</button>
+      <p id="saleMsg" class="msg" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="estoque" class="hidden">
+    <h1>Estoque</h1>
+    <p class="sub">O estoque é deste aparelho. Se usar mais de um aparelho, divida as peças entre eles.</p>
+    <div class="panel">
+      <h2>Ajustar estoque</h2>
+      <label for="stockProduct">Produto</label><select id="stockProduct"></select>
+      <div class="row">
+        <div class="field"><label for="stockQty">Quantidade</label><input type="number" inputmode="numeric" min="0" step="1" id="stockQty" value="1"></div>
+        <div class="field"><label for="stockAction">Ação</label><select id="stockAction"><option value="add">Aumentar</option><option value="subtract">Diminuir</option><option value="set">Definir total</option></select></div>
+        <button id="adjustStock">Aplicar</button>
+      </div>
+      <p class="msg" id="stockMsg" aria-live="polite"></p>
+    </div>
+    <div class="panel"><h2>Disponível agora</h2><div id="stockList"></div></div>
+    <div class="panel">
+      <h2>Incluir item</h2>
+      <div class="row">
+        <div class="field"><label for="newItemName">Nome do item</label><input id="newItemName" placeholder="Nome do item" maxlength="60"></div>
+        <div class="field"><label for="newItemPrice">Preço (R$)</label><input id="newItemPrice" inputmode="decimal" placeholder="0,00"></div>
+      </div>
+      <button id="addItem" class="spaced">Incluir item</button>
+      <p class="msg" id="itemMsg" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section id="relatorio" class="hidden">
+    <h1>Fechamento do evento</h1>
+    <p class="sub" id="reportSub">Resumo das vendas registradas.</p>
+    <div class="metrics">
+      <div class="metric"><small>Faturamento</small><strong id="rev">R$ 0,00</strong></div>
+      <div class="metric"><small>Vendas</small><strong id="count">0</strong></div>
+      <div class="metric"><small>Itens vendidos</small><strong id="units">0</strong></div>
+      <div class="metric"><small>Ecobags de brinde</small><strong id="gifts">0</strong></div>
+    </div>
+    <div class="grid2">
+      <div class="panel"><h2>Por forma de pagamento</h2><div id="byPayment"></div></div>
+      <div class="panel"><h2>Por dia</h2><div id="byDay"></div></div>
+    </div>
+    <div class="panel"><h2>Por produto</h2><div id="byProduct"></div></div>
+    <div class="panel" id="byDevicePanel"><h2>Por aparelho</h2><div id="byDevice"></div></div>
+    <div class="panel"><h2>Vendas realizadas</h2><div id="salesList"></div></div>
+
+    <div class="panel">
+      <h2>Exportar e copiar</h2>
+      <div class="actions">
+        <button id="csv">Baixar relatório CSV</button>
+        <button id="backup" class="secondary">Salvar cópia de segurança</button>
+      </div>
+      <p class="muted">Salve uma cópia de segurança ao fim de cada dia de vendas.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Vários aparelhos</h2>
+      <label for="deviceName">Nome deste aparelho</label>
+      <div class="row"><div class="field"><input id="deviceName" maxlength="40"></div><button id="saveDevice" class="secondary">Salvar nome</button></div>
+      <p class="muted">Para juntar o caixa: salve a cópia de segurança em cada aparelho e, num deles, use “Juntar vendas”. Só as vendas entram no relatório. O estoque deste aparelho não muda.</p>
+      <div class="actions">
+        <button id="mergeBtn" class="secondary">Juntar vendas de outro aparelho</button>
+        <button id="restoreBtn" class="ghost">Restaurar cópia (substitui tudo)</button>
+      </div>
+      <input type="file" id="fileInput" accept="application/json,.json" class="hidden">
+      <p class="msg" id="fileMsg" aria-live="polite"></p>
+    </div>
+
+    <div class="panel">
+      <h2>Versões anteriores</h2>
+      <p class="muted">O app guarda automaticamente as últimas 10 versões dos dados deste aparelho.</p>
+      <div id="snapshots"></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

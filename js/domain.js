@@ -1,0 +1,175 @@
+// Regras da loja, sem acesso a tela nem a armazenamento (testáveis em Node).
+// Todas as funções devolvem um estado novo e nunca alteram o recebido.
+import { CATALOG, GIFT_ID, GIFT_NAME, SHIRTS_PER_GIFT } from './catalog.js';
+
+export const VERSION = 2;
+
+export class StoreError extends Error {}
+
+// ---------- dinheiro ----------
+export function toCents(value) {
+  if (value === null || value === undefined || String(value).trim() === '') return NaN;
+  const n = typeof value === 'number' ? value : Number(String(value).trim().replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN;
+}
+export function formatMoney(cents) {
+  return (Number(cents || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+// ---------- estado ----------
+const isInt = (n) => Number.isInteger(n) && n >= 0;
+const label = (p) => (p.variant ? `${p.name} ${p.variant}` : p.name);
+export { label as productLabel };
+
+export function freshState() {
+  return { version: VERSION, products: CATALOG.map((p) => ({ ...p })), sales: [] };
+}
+
+// Junta produtos salvos com o catálogo: nome e preço vêm do catálogo,
+// o estoque vem do que foi salvo. Itens criados no aparelho são mantidos.
+function withCatalog(savedProducts) {
+  const byId = new Map(savedProducts.map((p) => [p.id, p]));
+  const products = CATALOG.map((c) => {
+    const s = byId.get(c.id);
+    return { ...c, stock: s && isInt(s.stock) ? s.stock : 0 };
+  });
+  const extras = savedProducts
+    .filter((p) => p.custom === true && !CATALOG.some((c) => c.id === p.id))
+    .map((p) => ({ id: String(p.id), name: String(p.name), variant: String(p.variant || ''), priceCents: p.priceCents, stock: isInt(p.stock) ? p.stock : 0, category: 'outro', custom: true }));
+  return [...products, ...extras];
+}
+
+// Aceita a versão 1 (página antiga, preços em reais) e a versão 2.
+export function migrate(raw) {
+  if (!raw || !Array.isArray(raw.products) || !Array.isArray(raw.sales)) {
+    throw new StoreError('Formato de dados não reconhecido.');
+  }
+  const v1 = raw.version === undefined || raw.version === 1;
+  const cents = (o) => (v1 ? Math.round(Number(o.price || 0) * 100) : Number(o.priceCents || 0));
+  const products = raw.products.map((p) => ({ ...p, priceCents: cents(p) }));
+  const sales = raw.sales.map((s) => {
+    const items = (s.items || []).map((i) => ({
+      id: String(i.id), name: String(i.name), variant: String(i.variant || ''),
+      qty: Number(i.qty) || 0, priceCents: cents(i), gift: !!i.gift,
+    }));
+    const totalCents = v1 ? Math.round(Number(s.total || 0) * 100) : Number(s.totalCents || 0);
+    return {
+      id: String(s.id || `v1-${s.date}-${totalCents}`),
+      date: String(s.date), payment: String(s.payment || ''), device: String(s.device || 'Aparelho principal'),
+      imported: !!s.imported, totalCents, items,
+    };
+  });
+  return { version: VERSION, products: withCatalog(products), sales };
+}
+
+// ---------- carrinho ----------
+export function cartSummary(state, cart) {
+  const lines = [];
+  for (const [id, qty] of Object.entries(cart)) {
+    const product = state.products.find((p) => p.id === id);
+    if (product && qty > 0) lines.push({ product, qty, subtotalCents: product.priceCents * qty });
+  }
+  const shirts = lines.reduce((n, l) => n + (l.product.category === 'camisa' ? l.qty : 0), 0);
+  return {
+    lines,
+    totalCents: lines.reduce((n, l) => n + l.subtotalCents, 0),
+    shirts,
+    gifts: Math.floor(shirts / SHIRTS_PER_GIFT),
+  };
+}
+
+export function canAdd(state, cart, id) {
+  const p = state.products.find((x) => x.id === id);
+  return !!p && p.category !== 'brinde' && (cart[id] || 0) < p.stock;
+}
+
+// ---------- operações ----------
+export function applySale(state, cart, { payment, device, now = new Date(), id }) {
+  const summary = cartSummary(state, cart);
+  if (!summary.lines.length) throw new StoreError('Adicione produtos antes de concluir.');
+  for (const l of summary.lines) {
+    if (l.product.stock < l.qty) throw new StoreError(`Estoque insuficiente: ${label(l.product)}.`);
+  }
+  const gift = state.products.find((p) => p.id === GIFT_ID);
+  if (summary.gifts && (!gift || gift.stock < summary.gifts)) {
+    throw new StoreError('Estoque de ecobags de brinde insuficiente para esta venda.');
+  }
+  const take = new Map(summary.lines.map((l) => [l.product.id, l.qty]));
+  if (summary.gifts) take.set(GIFT_ID, (take.get(GIFT_ID) || 0) + summary.gifts);
+  const products = state.products.map((p) => (take.has(p.id) ? { ...p, stock: p.stock - take.get(p.id) } : p));
+  const items = summary.lines.map((l) => ({ id: l.product.id, name: l.product.name, variant: l.product.variant, qty: l.qty, priceCents: l.product.priceCents, gift: false }));
+  if (summary.gifts) items.push({ id: GIFT_ID, name: GIFT_NAME, variant: '', qty: summary.gifts, priceCents: 0, gift: true });
+  const sale = { id, date: now.toISOString(), payment, device, imported: false, totalCents: summary.totalCents, items };
+  return { state: { ...state, products, sales: [...state.sales, sale] }, sale };
+}
+
+export function adjustStock(state, id, action, qty) {
+  const p = state.products.find((x) => x.id === id);
+  if (!p) throw new StoreError('Escolha um produto.');
+  if (!Number.isInteger(qty) || qty < 0 || (action !== 'set' && qty < 1)) throw new StoreError('Digite uma quantidade válida.');
+  let stock;
+  if (action === 'add') stock = p.stock + qty;
+  else if (action === 'subtract') {
+    if (qty > p.stock) throw new StoreError('A quantidade não pode ser maior que o estoque disponível.');
+    stock = p.stock - qty;
+  } else if (action === 'set') stock = qty;
+  else throw new StoreError('Ação inválida.');
+  return { ...state, products: state.products.map((x) => (x.id === id ? { ...x, stock } : x)) };
+}
+
+export function addCustomItem(state, name, priceCents, id) {
+  const clean = String(name || '').trim();
+  if (!clean || !Number.isFinite(priceCents) || priceCents < 0) throw new StoreError('Informe o nome e um preço válido.');
+  if (state.products.some((p) => p.name.toLowerCase() === clean.toLowerCase() && !p.variant)) throw new StoreError('Já existe um item com esse nome.');
+  const product = { id, name: clean, variant: '', priceCents, stock: 0, category: 'outro', custom: true };
+  return { ...state, products: [...state.products, product] };
+}
+
+// Junta vendas de outro aparelho só para o relatório: não mexe no estoque deste aparelho.
+export function mergeSales(state, incoming) {
+  const other = migrate(incoming);
+  const known = new Set(state.sales.map((s) => s.id));
+  const added = other.sales.filter((s) => !known.has(s.id)).map((s) => ({ ...s, imported: true }));
+  const sales = [...state.sales, ...added].sort((a, b) => a.date.localeCompare(b.date));
+  return { state: { ...state, sales }, added: added.length };
+}
+
+// ---------- relatório ----------
+const dayKey = (iso) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+function group(list, keyOf, init, add) {
+  const m = new Map();
+  for (const x of list) { const k = keyOf(x); if (!m.has(k)) m.set(k, init()); add(m.get(k), x); }
+  return m;
+}
+
+export function buildReport(sales) {
+  const items = sales.flatMap((s) => s.items);
+  const sum = (o, s) => { o.count += 1; o.totalCents += s.totalCents; };
+  const zero = () => ({ count: 0, totalCents: 0 });
+  const byProduct = group(items.filter((i) => !i.gift), (i) => (i.variant ? `${i.name} ${i.variant}` : i.name),
+    () => ({ qty: 0, totalCents: 0 }), (o, i) => { o.qty += i.qty; o.totalCents += i.qty * i.priceCents; });
+  return {
+    totalCents: sales.reduce((n, s) => n + s.totalCents, 0),
+    count: sales.length,
+    units: items.filter((i) => !i.gift).reduce((n, i) => n + i.qty, 0),
+    gifts: items.filter((i) => i.gift).reduce((n, i) => n + i.qty, 0),
+    byPayment: [...group(sales, (s) => s.payment, zero, sum)].sort((a, b) => b[1].totalCents - a[1].totalCents),
+    byDay: [...group(sales, (s) => dayKey(s.date), zero, sum)].sort((a, b) => a[0].localeCompare(b[0])),
+    byDevice: [...group(sales, (s) => s.device, zero, sum)],
+    byProduct: [...byProduct].sort((a, b) => b[1].qty - a[1].qty || a[0].localeCompare(b[0])),
+  };
+}
+
+export function toCSV(sales) {
+  const money = (c) => (c / 100).toFixed(2).replace('.', ',');
+  const rows = [['Data', 'Aparelho', 'Pagamento', 'Produto', 'Tamanho', 'Quantidade', 'Brinde', 'Valor unitário', 'Subtotal', 'Venda']];
+  for (const s of sales) for (const i of s.items) {
+    rows.push([new Date(s.date).toLocaleString('pt-BR'), s.device, s.payment, i.name, i.variant, i.qty, i.gift ? 'Sim' : 'Não', money(i.priceCents), money(i.priceCents * i.qty), s.id]);
+  }
+  rows.push([]);
+  rows.push(['TOTAL FATURADO', '', '', '', '', '', '', '', money(sales.reduce((n, s) => n + s.totalCents, 0)), '']);
+  return '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+}

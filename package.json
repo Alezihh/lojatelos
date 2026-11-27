@@ -1,0 +1,9 @@
+{
+  "name": "telos-store-caixa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "dev": "npx serve@14 ."
+  }
+}
