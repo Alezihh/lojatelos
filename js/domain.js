@@ -1,6 +1,6 @@
 // Regras da loja, sem acesso a tela nem a armazenamento (testáveis em Node).
 // Todas as funções devolvem um estado novo e nunca alteram o recebido.
-import { CATALOG, GIFT_ID, GIFT_NAME, SHIRTS_PER_GIFT, ECOBAG_ID, LEGACY_BUNDLES } from './catalog.js';
+import { CATALOG, GIFT_ID, GIFT_NAME, SHIRTS_PER_GIFT, ECOBAG_ID, LEGACY_BUNDLES, MANUAL_GIFTS, GIFT_PREFIX } from './catalog.js';
 
 export const VERSION = 2;
 
@@ -80,11 +80,15 @@ export function linePrice(product, qty) {
 
 export function cartSummary(state, cart) {
   const lines = [];
-  for (const [id, qty] of Object.entries(cart)) {
-    const product = state.products.find((p) => p.id === id);
-    if (product && qty > 0) lines.push({ product, qty, ...linePrice(product, qty) });
+  for (const [key, qty] of Object.entries(cart)) {
+    if (!(qty > 0)) continue;
+    const gift = key.startsWith(GIFT_PREFIX) ? MANUAL_GIFTS.find((g) => GIFT_PREFIX + g.productId === key) : null;
+    const product = state.products.find((p) => p.id === (gift ? gift.productId : key));
+    if (!product) continue;
+    if (gift) lines.push({ key, product, qty, gift: true, giftName: gift.name, subtotalCents: 0, discountCents: 0 });
+    else lines.push({ key, product, qty, gift: false, ...linePrice(product, qty) });
   }
-  const shirts = lines.reduce((n, l) => n + (l.product.category === 'camisa' ? l.qty : 0), 0);
+  const shirts = lines.reduce((n, l) => n + (!l.gift && l.product.category === 'camisa' ? l.qty : 0), 0);
   return {
     lines,
     totalCents: lines.reduce((n, l) => n + l.subtotalCents, 0),
@@ -105,9 +109,11 @@ export function demand(state, cart) {
 
 // Quantas unidades a mais deste produto ainda cabem no carrinho.
 export function available(state, cart, id) {
-  const p = state.products.find((x) => x.id === id);
+  const pid = id.startsWith(GIFT_PREFIX) ? id.slice(GIFT_PREFIX.length) : id;
+  if (pid !== id && !MANUAL_GIFTS.some((g) => g.productId === pid)) return 0;
+  const p = state.products.find((x) => x.id === pid);
   if (!p) return 0;
-  let n = p.stock - (demand(state, cart).get(id) || 0);
+  let n = p.stock - (demand(state, cart).get(pid) || 0);
   // Cada 3ª camisa puxa uma ecobag de brinde: confere se ela existe.
   while (n > 0 && demandFits(state, { ...cart, [id]: (cart[id] || 0) + n }) === false) n -= 1;
   return Math.max(0, n);
@@ -139,7 +145,9 @@ export function applySale(state, cart, { payment, device, now = new Date(), id }
     }
   }
   const products = state.products.map((p) => (take.has(p.id) ? { ...p, stock: p.stock - take.get(p.id) } : p));
-  const items = summary.lines.map((l) => ({ id: l.product.id, name: l.product.name, variant: l.product.variant, qty: l.qty, priceCents: l.product.priceCents, subtotalCents: l.subtotalCents, gift: false }));
+  const items = summary.lines.map((l) => (l.gift
+    ? { id: l.product.id, name: l.giftName, variant: l.product.variant, qty: l.qty, priceCents: 0, subtotalCents: 0, gift: true }
+    : { id: l.product.id, name: l.product.name, variant: l.product.variant, qty: l.qty, priceCents: l.product.priceCents, subtotalCents: l.subtotalCents, gift: false }));
   if (summary.gifts) items.push({ id: GIFT_ID, name: GIFT_NAME, variant: '', qty: summary.gifts, priceCents: 0, subtotalCents: 0, gift: true });
   const sale = { id, date: now.toISOString(), payment, device, imported: false, totalCents: summary.totalCents, items };
   return { state: { ...state, products, sales: [...state.sales, sale] }, sale };
@@ -198,6 +206,7 @@ export function buildReport(sales) {
     count: sales.length,
     units: items.filter((i) => !i.gift).reduce((n, i) => n + i.qty, 0),
     gifts: items.filter((i) => i.gift).reduce((n, i) => n + i.qty, 0),
+    byGift: [...group(items.filter((i) => i.gift), (i) => (i.id === GIFT_ID ? 'Ecobag (3 camisas)' : i.name), () => ({ qty: 0 }), (o, i) => { o.qty += i.qty; })],
     byPayment: [...group(sales, (s) => s.payment, zero, sum)].sort((a, b) => b[1].totalCents - a[1].totalCents),
     byDay: [...group(sales, (s) => dayKey(s.date), zero, sum)].sort((a, b) => a[0].localeCompare(b[0])),
     byDevice: [...group(sales, (s) => s.device, zero, sum)],
@@ -236,7 +245,7 @@ export function applyEvent(state, e) {
       if (state.sales.some((s) => s.id === e.sale.id)) return state;
       const sale = migrate({ version: VERSION, products: [], sales: [e.sale] }).sales[0];
       let products = state.products;
-      for (const i of sale.items) products = bump(products, i.gift ? ECOBAG_ID : i.id, -i.qty);
+      for (const i of sale.items) products = bump(products, i.gift && i.id === GIFT_ID ? ECOBAG_ID : i.id, -i.qty);
       return { ...state, products, sales: [...state.sales, sale] };
     }
     case 'stock': {

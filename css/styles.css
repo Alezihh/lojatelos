@@ -67,3 +67,5 @@ hr{border:0;border-top:1px solid var(--line);margin:13px 0}
 .overlay{position:fixed;inset:0;z-index:10;background:rgba(20,39,165,.92);display:flex;align-items:center;justify-content:center;padding:16px}
 .loginbox{width:100%;max-width:380px;margin:0}
 .panel.cloud{background:#fff2d2;border-color:#ecd9a6}
+.product.gift{background:#e7f3eb;border-color:#bfdcc9}
+.metric .muted{display:block;margin-top:4px}

@@ -135,3 +135,12 @@ test('acha o banco com ou sem prefixo nos nomes', () => {
   assert.equal(redisDiagnosis({ REDIS_URL: 'redis://x' }), 'ok');
   assert.match(redisDiagnosis({}), /Nenhum banco/);
 });
+
+test('reaplicar venda com bottom de brinde desconta bottons, não ecobags', async () => {
+  const { applySale: sell } = await import('../js/domain.js');
+  const s0 = adjustStock(adjustStock(freshState(), 'bottom', 'set', 5), 'eco', 'set', 5);
+  const { sale } = sell(s0, { eco: 1, 'brinde:bottom': 1 }, { payment: 'Pix', device: 'A', id: 'v-g' });
+  const s = fold([ev('a', 'stock', { productId: 'bottom', action: 'set', qty: 5 }), ev('b', 'stock', { productId: 'eco', action: 'set', qty: 5 }), ev('c', 'sale', { sale })]);
+  assert.equal(stockOf(s, 'bottom'), 4);
+  assert.equal(stockOf(s, 'eco'), 4);
+});

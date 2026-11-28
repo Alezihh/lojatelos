@@ -157,3 +157,22 @@ test('3ª camisa só entra se houver ecobag para o brinde', () => {
   const s = withStock(freshState(), [['luzeiros_M', 3], ['eco', 0]]);
   assert.equal(available(s, { luzeiros_M: 2 }, 'luzeiros_M'), 0);
 });
+
+test('bottom de brinde: sai do estoque de bottons, valor zero, conta como brinde', () => {
+  const s = withStock(freshState(), [['bottom', 3], ['eco', 5]]);
+  const cart = { eco: 1, 'brinde:bottom': 1, bottom: 1 };
+  const sum = cartSummary(s, cart);
+  assert.equal(sum.totalCents, 2500 + 500);
+  assert.equal(available(s, cart, 'bottom'), 1, 'o brinde ocupa um bottom');
+  assert.equal(available(s, cart, 'brinde:bottom'), 1);
+  assert.equal(available(s, {}, 'brinde:adesivo'), 0, 'só os brindes previstos');
+  const { state, sale } = applySale(s, cart, opts());
+  assert.equal(stockOf(state, 'bottom'), 1);
+  const g = sale.items.find((i) => i.gift);
+  assert.deepEqual([g.id, g.name, g.priceCents, g.subtotalCents], ['bottom', 'Bottom de brinde', 0, 0]);
+  const r = buildReport(state.sales);
+  assert.equal(r.units, 2, 'brinde não conta como item vendido');
+  assert.equal(r.gifts, 1);
+  assert.deepEqual(r.byGift, [['Bottom de brinde', { qty: 1 }]]);
+  assert.equal(r.byProduct.find(([k]) => k === 'Bottom')[1].qty, 1);
+});

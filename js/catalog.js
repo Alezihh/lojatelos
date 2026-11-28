@@ -32,4 +32,9 @@ export const CATALOG = Object.freeze([
 // Produto que existiu antes: o estoque dele vira adesivos soltos (3 por combo).
 export const LEGACY_BUNDLES = [{ id: 'combo', into: 'adesivo', qty: 3 }];
 
+// Brindes que você põe no carrinho quando quiser: saem do estoque do produto, com valor R$ 0,00.
+// Na tela e no carrinho aparecem como "brinde:<id do produto>".
+export const MANUAL_GIFTS = [{ productId: 'bottom', name: 'Bottom de brinde', hint: 'quem compra ecobag ganha 1' }];
+export const GIFT_PREFIX = 'brinde:';
+
 export const PAYMENTS = ['Pix', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito'];

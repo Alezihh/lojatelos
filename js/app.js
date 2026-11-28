@@ -1,4 +1,4 @@
-import { PAYMENTS } from './catalog.js';
+import { PAYMENTS, MANUAL_GIFTS, GIFT_PREFIX } from './catalog.js';
 import {
   StoreError, formatMoney as money, toCents, productLabel, migrate,
   cartSummary, canAdd, available, applySale, adjustStock, addCustomItem, buildReport, toCSV, freshState,
@@ -68,11 +68,19 @@ function banner(text) {
 const bundled = () => state.products.filter((p) => p.bundle);
 const comboName = (p) => `Combo ${p.bundle.qty} ${p.name.replace(/ Unidade$/, '')}s`;
 const combosFree = (p) => Math.floor(available(state, cart, p.id) / p.bundle.qty);
+// Brindes manuais (ex.: bottom para quem compra ecobag): saem do estoque, valor R$ 0,00.
+const giftList = () => MANUAL_GIFTS.filter((g) => state.products.some((p) => p.id === g.productId))
+  .map((g) => ({ ...g, key: GIFT_PREFIX + g.productId, free: available(state, cart, GIFT_PREFIX + g.productId) }));
 
 function renderProducts() {
   const combos = bundled().map((p) => `<button class="product combo" data-combo="${esc(p.id)}" ${combosFree(p) ? '' : 'disabled'}>
       <b>${esc(comboName(p))}</b>
       <span>${p.bundle.qty} por ${money(p.bundle.priceCents)} · Disponível: ${combosFree(p)}</span>
+    </button>`);
+  const gifts = giftList().map((g) => `<button class="product gift" data-add="${esc(g.key)}" ${g.free ? '' : 'disabled'}>
+      <b>${esc(g.name)}</b>
+      <span>Grátis · ${esc(g.hint)} · Disponível: ${g.free}</span>
+      ${cart[g.key] ? `<span class="incart"> · ${cart[g.key]} no carrinho</span>` : ''}
     </button>`);
   $('products').innerHTML = state.products.map((p) => {
     const inCart = cart[p.id] || 0;
@@ -81,7 +89,7 @@ function renderProducts() {
       <span>${money(p.priceCents)} · Disponível: ${available(state, cart, p.id)}</span>
       ${inCart ? `<span class="incart"> · ${inCart} no carrinho</span>` : ''}
     </button>`;
-  }).concat(combos).join('');
+  }).concat(combos, gifts).join('');
 }
 
 // Põe `count` grupos de `step` unidades; só entra grupo completo. Devolve quantos grupos entraram.
@@ -97,7 +105,8 @@ function renderAddSelect() {
   const free = (p) => available(state, cart, p.id);
   sel.innerHTML = '<option value="">Escolha o produto…</option>' + state.products.map((p) =>
     `<option value="${esc(p.id)}" ${free(p) ? '' : 'disabled'}>${esc(productLabel(p))} — ${money(p.priceCents)} (${free(p)} disp.)</option>`).join('')
-    + bundled().map((p) => `<option value="combo:${esc(p.id)}" ${combosFree(p) ? '' : 'disabled'}>${esc(comboName(p))} — ${p.bundle.qty} por ${money(p.bundle.priceCents)} (${combosFree(p)} disp.)</option>`).join('');
+    + bundled().map((p) => `<option value="combo:${esc(p.id)}" ${combosFree(p) ? '' : 'disabled'}>${esc(comboName(p))} — ${p.bundle.qty} por ${money(p.bundle.priceCents)} (${combosFree(p)} disp.)</option>`).join('')
+    + giftList().map((g) => `<option value="${esc(g.key)}" ${g.free ? '' : 'disabled'}>${esc(g.name)} — grátis (${g.free} disp.)</option>`).join('');
   if (keep && [...sel.options].some((o) => o.value === keep && !o.disabled)) sel.value = keep;
 }
 
@@ -107,10 +116,11 @@ function addToCart() {
   if (!id) return say('addMsg', 'Escolha um produto.', false);
   if (!Number.isInteger(qty) || qty < 1) return say('addMsg', 'Digite uma quantidade válida.', false);
   const isCombo = id.startsWith('combo:');
-  const p = state.products.find((x) => x.id === (isCombo ? id.slice(6) : id));
+  const gift = giftList().find((g) => g.key === id);
+  const p = state.products.find((x) => x.id === (isCombo ? id.slice(6) : gift ? gift.productId : id));
   if (!p) return say('addMsg', 'Escolha um produto.', false);
-  const name = isCombo ? comboName(p) : productLabel(p);
-  const added = addUnits(p.id, qty, isCombo ? p.bundle.qty : 1);
+  const name = isCombo ? comboName(p) : gift ? gift.name : productLabel(p);
+  const added = addUnits(gift ? gift.key : p.id, qty, isCombo ? p.bundle.qty : 1);
   if (!added) say('addMsg', `Sem estoque disponível de ${name}.`, false);
   else if (added < qty) say('addMsg', `Só havia ${added} disponível(is) de ${name}: adicionei ${added}.`, false);
   else say('addMsg', '');
@@ -121,10 +131,10 @@ function addToCart() {
 function renderCart() {
   renderAddSelect();
   const s = cartSummary(state, cart);
-  $('cart').innerHTML = s.lines.length ? s.lines.map(({ product: p, qty, subtotalCents, discountCents }) => `
+  $('cart').innerHTML = s.lines.length ? s.lines.map(({ key, product: p, qty, subtotalCents, discountCents, gift, giftName }) => `
     <div class="line">
-      <div><b>${esc(productLabel(p))}</b><div class="muted">${money(p.priceCents)} cada${p.bundle ? ` · ${p.bundle.qty} por ${money(p.bundle.priceCents)}` : ''}${discountCents ? ` · desconto de ${money(discountCents)}` : ''}</div></div>
-      <div class="qty"><button class="secondary" data-minus="${esc(p.id)}" aria-label="Tirar um">−</button><b>${qty}</b><button data-plus="${esc(p.id)}" aria-label="Pôr mais um" ${canAdd(state, cart, p.id) ? '' : 'disabled'}>+</button></div>
+      <div><b>${esc(gift ? giftName : productLabel(p))}</b><div class="muted">${gift ? 'brinde · sai do estoque, sem valor' : `${money(p.priceCents)} cada${p.bundle ? ` · ${p.bundle.qty} por ${money(p.bundle.priceCents)}` : ''}${discountCents ? ` · desconto de ${money(discountCents)}` : ''}`}</div></div>
+      <div class="qty"><button class="secondary" data-minus="${esc(key)}" aria-label="Tirar um">−</button><b>${qty}</b><button data-plus="${esc(key)}" aria-label="Pôr mais um" ${canAdd(state, cart, key) ? '' : 'disabled'}>+</button></div>
       <b>${money(subtotalCents)}</b>
     </div>`).join('') : '<div class="empty">Nenhum produto adicionado ainda.</div>';
   $('total').textContent = money(s.totalCents);
@@ -159,6 +169,7 @@ function renderReport() {
   $('count').textContent = r.count;
   $('units').textContent = r.units;
   $('gifts').textContent = r.gifts;
+  $('giftsDetail').textContent = r.byGift.map(([k, v]) => `${v.qty} ${k}`).join(' · ');
   $('reportSub').textContent = 'Vendas de todos os aparelhos.';
   const two = (name, sub, value) => `<div class="line"><div><b>${esc(name)}</b><div class="muted">${esc(sub)}</div></div><b>${value}</b></div>`;
   $('byPayment').innerHTML = rows(r.byPayment, ([k, v]) => two(k, `${v.count} venda(s)`, money(v.totalCents)));
