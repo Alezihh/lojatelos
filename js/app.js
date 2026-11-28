@@ -85,9 +85,9 @@ function addToCart() {
 function renderCart() {
   renderAddSelect();
   const s = cartSummary(state, cart);
-  $('cart').innerHTML = s.lines.length ? s.lines.map(({ product: p, qty, subtotalCents }) => `
+  $('cart').innerHTML = s.lines.length ? s.lines.map(({ product: p, qty, subtotalCents, discountCents }) => `
     <div class="line">
-      <div><b>${esc(productLabel(p))}</b><div class="muted">${money(p.priceCents)} cada</div></div>
+      <div><b>${esc(productLabel(p))}</b><div class="muted">${money(p.priceCents)} cada${p.bundle ? ` · ${p.bundle.qty} por ${money(p.bundle.priceCents)}` : ''}${discountCents ? ` · desconto de ${money(discountCents)}` : ''}</div></div>
       <div class="qty"><button class="secondary" data-minus="${esc(p.id)}" aria-label="Tirar um">−</button><b>${qty}</b><button data-plus="${esc(p.id)}" aria-label="Pôr mais um" ${canAdd(state, cart, p.id) ? '' : 'disabled'}>+</button></div>
       <b>${money(subtotalCents)}</b>
     </div>`).join('') : '<div class="empty">Nenhum produto adicionado ainda.</div>';
@@ -103,14 +103,9 @@ function renderCart() {
 function renderStock() {
   const sel = $('stockProduct');
   const keep = sel.value;
-  sel.innerHTML = state.products.filter((p) => !p.uses).map((p) => `<option value="${esc(p.id)}">${esc(productLabel(p))} — ${p.stock} un.</option>`).join('');
+  sel.innerHTML = state.products.map((p) => `<option value="${esc(p.id)}">${esc(productLabel(p))} — ${p.stock} un.</option>`).join('');
   if (keep && state.products.some((p) => p.id === keep)) sel.value = keep;
   $('stockList').innerHTML = state.products.map((p) => {
-    if (p.uses) {
-      const base = state.products.find((x) => x.id === p.uses.id);
-      const n = Math.floor((base ? base.stock : 0) / p.uses.qty);
-      return `<div class="line"><div><b>${esc(productLabel(p))}</b><div class="muted">${money(p.priceCents)} · usa ${p.uses.qty} ${esc(base ? productLabel(base) : '')}</div></div><span class="${n ? 'pill' : 'zero'}">dá ${n} combo(s)</span></div>`;
-    }
     const cls = p.stock === 0 ? 'zero' : p.stock <= 3 ? 'low' : 'pill';
     return `<div class="line"><div><b>${esc(productLabel(p))}</b>${p.custom ? '<span class="tag">criado aqui</span>' : ''}<div class="muted">${money(p.priceCents)}</div></div><span class="${cls}">${p.stock} un.</span></div>`;
   }).join('');

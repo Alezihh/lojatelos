@@ -24,10 +24,12 @@ export const CATALOG = Object.freeze([
   shirt('umcomele_GG', 'Camisa Um com Ele', 'GG'),
   item('eco', 'Ecobags', 2500, 20),
   item('cartela', 'Cartelas de Adesivo', 1500, 9),
-  item('adesivo', 'Adesivo Unidade', 500, 47),
-  // O combo não tem estoque próprio: cada combo vendido desconta 3 adesivos soltos.
-  { ...item('combo', 'Combo 3 Adesivos', 1200), uses: { id: 'adesivo', qty: 3 } },
+  // R$ 5,00 cada; a cada 3 na mesma venda, os 3 saem por R$ 12,00.
+  { ...item('adesivo', 'Adesivo Unidade', 500, 47), bundle: { qty: 3, priceCents: 1200 } },
   item('bottom', 'Bottom', 500, 30),
 ].map(Object.freeze));
+
+// Produto que existiu antes: o estoque dele vira adesivos soltos (3 por combo).
+export const LEGACY_BUNDLES = [{ id: 'combo', into: 'adesivo', qty: 3 }];
 
 export const PAYMENTS = ['Pix', 'Dinheiro', 'Cartão de débito', 'Cartão de crédito'];

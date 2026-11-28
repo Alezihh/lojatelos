@@ -131,24 +131,25 @@ test('relatório soma por pagamento, dia, produto e aparelho', () => {
   assert.match(csv, /"TOTAL FATURADO".*"311,00"/);
 });
 
-test('combo de 3 adesivos custa R$ 12 e desconta 3 adesivos soltos', () => {
-  let s = withStock(freshState(), [['adesivo', 7]]);
-  assert.equal(available(s, {}, 'combo'), 2);
-  assert.equal(available(s, { adesivo: 1 }, 'combo'), 2);
-  assert.equal(available(s, { adesivo: 2 }, 'combo'), 1);
-  assert.equal(available(s, { combo: 2 }, 'adesivo'), 1);
-  const { state, sale } = applySale(s, { combo: 2, adesivo: 1 }, opts());
-  assert.equal(sale.totalCents, 2 * 1200 + 500);
-  assert.equal(stockOf(state, 'adesivo'), 0);
-  assert.equal(stockOf(state, 'combo'), 0);
-  assert.throws(() => applySale(s, { combo: 3 }, opts()), /Adesivo Unidade/);
-  assert.throws(() => adjustStock(s, 'combo', 'add', 1), /não tem estoque próprio/);
+test('adesivo: R$ 5 cada, a cada 3 sai R$ 12', () => {
+  const s = withStock(freshState(), [['adesivo', 10]]);
+  const total = (n) => cartSummary(s, { adesivo: n }).totalCents;
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(total), [500, 1000, 1200, 1700, 2200, 2400, 2900]);
+  assert.equal(cartSummary(s, { adesivo: 4 }).discountCents, 300);
+  const { state, sale } = applySale(s, { adesivo: 4, eco: 1 }, opts());
+  assert.equal(sale.totalCents, 1700 + 2500);
+  assert.equal(stockOf(state, 'adesivo'), 6);
+  const r = buildReport(state.sales);
+  assert.equal(r.byProduct.find(([k]) => k === 'Adesivo Unidade')[1].totalCents, 1700, 'relatório usa o valor com desconto');
+  assert.equal(r.totalCents, r.byProduct.reduce((n, [, v]) => n + v.totalCents, 0));
+  assert.match(toCSV(state.sales), /"Adesivo Unidade";"";"4";"Não";"5,00";"17,00"/);
+  assert.equal(s.products.some((p) => p.id === 'combo'), false);
 });
 
 test('combos que tinham estoque próprio viram adesivos soltos', () => {
   const s = migrate({ version: 2, products: [{ id: 'adesivo', priceCents: 500, stock: 10 }, { id: 'combo', priceCents: 1200, stock: 2 }], sales: [] });
   assert.equal(stockOf(s, 'adesivo'), 16);
-  assert.equal(stockOf(s, 'combo'), 0);
+  assert.equal(s.products.some((p) => p.id === 'combo'), false);
   assert.equal(stockOf(migrate(s), 'adesivo'), 16, 'não converte duas vezes');
 });
 

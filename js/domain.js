@@ -1,6 +1,6 @@
 // Regras da loja, sem acesso a tela nem a armazenamento (testáveis em Node).
 // Todas as funções devolvem um estado novo e nunca alteram o recebido.
-import { CATALOG, GIFT_ID, GIFT_NAME, SHIRTS_PER_GIFT, ECOBAG_ID } from './catalog.js';
+import { CATALOG, GIFT_ID, GIFT_NAME, SHIRTS_PER_GIFT, ECOBAG_ID, LEGACY_BUNDLES } from './catalog.js';
 
 export const VERSION = 2;
 
@@ -33,10 +33,10 @@ function withCatalog(savedProducts) {
   const products = CATALOG.map((c) => ({
     ...c,
     // Versões antigas tinham um estoque separado de ecobags de brinde: soma com o das ecobags.
-    stock: c.uses ? 0 : stockOf(c.id)
+    stock: stockOf(c.id)
       + (c.id === ECOBAG_ID ? stockOf(GIFT_ID) : 0)
       // Combos que tinham estoque próprio viram adesivos soltos (3 por combo), sem perder nenhum.
-      + CATALOG.filter((x) => x.uses && x.uses.id === c.id).reduce((n, x) => n + stockOf(x.id) * x.uses.qty, 0),
+      + LEGACY_BUNDLES.filter((b) => b.into === c.id).reduce((n, b) => n + stockOf(b.id) * b.qty, 0),
   }));
   const extras = savedProducts
     .filter((p) => p.custom === true && !CATALOG.some((c) => c.id === p.id))
@@ -56,6 +56,7 @@ export function migrate(raw) {
     const items = (s.items || []).map((i) => ({
       id: String(i.id), name: String(i.name), variant: String(i.variant || ''),
       qty: Number(i.qty) || 0, priceCents: cents(i), gift: !!i.gift,
+      subtotalCents: Number.isFinite(i.subtotalCents) ? i.subtotalCents : (Number(i.qty) || 0) * cents(i),
     }));
     const totalCents = v1 ? Math.round(Number(s.total || 0) * 100) : Number(s.totalCents || 0);
     return {
@@ -68,34 +69,36 @@ export function migrate(raw) {
 }
 
 // ---------- carrinho ----------
+// Preço de uma linha: produtos com `bundle` saem mais baratos a cada grupo completo.
+export function linePrice(product, qty) {
+  const full = product.priceCents * qty;
+  const b = product.bundle;
+  if (!b) return { subtotalCents: full, discountCents: 0 };
+  const sub = Math.floor(qty / b.qty) * b.priceCents + (qty % b.qty) * product.priceCents;
+  return { subtotalCents: sub, discountCents: full - sub };
+}
+
 export function cartSummary(state, cart) {
   const lines = [];
   for (const [id, qty] of Object.entries(cart)) {
     const product = state.products.find((p) => p.id === id);
-    if (product && qty > 0) lines.push({ product, qty, subtotalCents: product.priceCents * qty });
+    if (product && qty > 0) lines.push({ product, qty, ...linePrice(product, qty) });
   }
   const shirts = lines.reduce((n, l) => n + (l.product.category === 'camisa' ? l.qty : 0), 0);
   return {
     lines,
     totalCents: lines.reduce((n, l) => n + l.subtotalCents, 0),
+    discountCents: lines.reduce((n, l) => n + l.discountCents, 0),
     shirts,
     gifts: Math.floor(shirts / SHIRTS_PER_GIFT),
   };
-}
-
-// De qual estoque cada produto sai: o combo sai dos adesivos soltos.
-function source(p) {
-  return p.uses ? { id: p.uses.id, qty: p.uses.qty } : { id: p.id, qty: 1 };
 }
 
 // Quanto de cada estoque o carrinho consome (inclui as ecobags de brinde).
 export function demand(state, cart) {
   const s = cartSummary(state, cart);
   const need = new Map();
-  for (const l of s.lines) {
-    const src = source(l.product);
-    need.set(src.id, (need.get(src.id) || 0) + l.qty * src.qty);
-  }
+  for (const l of s.lines) need.set(l.product.id, (need.get(l.product.id) || 0) + l.qty);
   if (s.gifts) need.set(ECOBAG_ID, (need.get(ECOBAG_ID) || 0) + s.gifts);
   return need;
 }
@@ -104,10 +107,7 @@ export function demand(state, cart) {
 export function available(state, cart, id) {
   const p = state.products.find((x) => x.id === id);
   if (!p) return 0;
-  const src = source(p);
-  const base = state.products.find((x) => x.id === src.id);
-  if (!base) return 0;
-  let n = Math.floor((base.stock - (demand(state, cart).get(src.id) || 0)) / src.qty);
+  let n = p.stock - (demand(state, cart).get(id) || 0);
   // Cada 3ª camisa puxa uma ecobag de brinde: confere se ela existe.
   while (n > 0 && demandFits(state, { ...cart, [id]: (cart[id] || 0) + n }) === false) n -= 1;
   return Math.max(0, n);
@@ -139,8 +139,8 @@ export function applySale(state, cart, { payment, device, now = new Date(), id }
     }
   }
   const products = state.products.map((p) => (take.has(p.id) ? { ...p, stock: p.stock - take.get(p.id) } : p));
-  const items = summary.lines.map((l) => ({ id: l.product.id, name: l.product.name, variant: l.product.variant, qty: l.qty, priceCents: l.product.priceCents, gift: false }));
-  if (summary.gifts) items.push({ id: GIFT_ID, name: GIFT_NAME, variant: '', qty: summary.gifts, priceCents: 0, gift: true });
+  const items = summary.lines.map((l) => ({ id: l.product.id, name: l.product.name, variant: l.product.variant, qty: l.qty, priceCents: l.product.priceCents, subtotalCents: l.subtotalCents, gift: false }));
+  if (summary.gifts) items.push({ id: GIFT_ID, name: GIFT_NAME, variant: '', qty: summary.gifts, priceCents: 0, subtotalCents: 0, gift: true });
   const sale = { id, date: now.toISOString(), payment, device, imported: false, totalCents: summary.totalCents, items };
   return { state: { ...state, products, sales: [...state.sales, sale] }, sale };
 }
@@ -148,7 +148,6 @@ export function applySale(state, cart, { payment, device, now = new Date(), id }
 export function adjustStock(state, id, action, qty) {
   const p = state.products.find((x) => x.id === id);
   if (!p) throw new StoreError('Escolha um produto.');
-  if (p.uses) throw new StoreError(`${label(p)} não tem estoque próprio: ajuste o estoque de ${label(state.products.find((x) => x.id === p.uses.id))}.`);
   if (!Number.isInteger(qty) || qty < 0 || (action !== 'set' && qty < 1)) throw new StoreError('Digite uma quantidade válida.');
   let stock;
   if (action === 'add') stock = p.stock + qty;
@@ -193,7 +192,7 @@ export function buildReport(sales) {
   const sum = (o, s) => { o.count += 1; o.totalCents += s.totalCents; };
   const zero = () => ({ count: 0, totalCents: 0 });
   const byProduct = group(items.filter((i) => !i.gift), (i) => (i.variant ? `${i.name} ${i.variant}` : i.name),
-    () => ({ qty: 0, totalCents: 0 }), (o, i) => { o.qty += i.qty; o.totalCents += i.qty * i.priceCents; });
+    () => ({ qty: 0, totalCents: 0 }), (o, i) => { o.qty += i.qty; o.totalCents += i.subtotalCents; });
   return {
     totalCents: sales.reduce((n, s) => n + s.totalCents, 0),
     count: sales.length,
@@ -210,7 +209,7 @@ export function toCSV(sales) {
   const money = (c) => (c / 100).toFixed(2).replace('.', ',');
   const rows = [['Data', 'Aparelho', 'Pagamento', 'Produto', 'Tamanho', 'Quantidade', 'Brinde', 'Valor unitário', 'Subtotal', 'Venda']];
   for (const s of sales) for (const i of s.items) {
-    rows.push([new Date(s.date).toLocaleString('pt-BR'), s.device, s.payment, i.name, i.variant, i.qty, i.gift ? 'Sim' : 'Não', money(i.priceCents), money(i.priceCents * i.qty), s.id]);
+    rows.push([new Date(s.date).toLocaleString('pt-BR'), s.device, s.payment, i.name, i.variant, i.qty, i.gift ? 'Sim' : 'Não', money(i.priceCents), money(i.subtotalCents), s.id]);
   }
   rows.push([]);
   rows.push(['TOTAL FATURADO', '', '', '', '', '', '', '', money(sales.reduce((n, s) => n + s.totalCents, 0)), '']);
