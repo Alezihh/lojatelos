@@ -19,6 +19,16 @@
   <span class="pill" id="netStatus">…</span>
 </header>
 <div id="banner" class="banner hidden" role="alert"></div>
+<div id="login" class="overlay hidden">
+  <div class="panel loginbox">
+    <h1>Entrar no caixa</h1>
+    <p class="sub">Digite a senha do caixa. Ela fica salva neste aparelho.</p>
+    <label for="loginPass">Senha</label>
+    <input id="loginPass" type="password" autocomplete="current-password">
+    <button id="loginBtn" class="full">Entrar</button>
+    <p class="msg" id="loginMsg" aria-live="polite"></p>
+  </div>
+</div>
 <noscript><div class="banner">Ative o JavaScript para usar o caixa.</div></noscript>
 <main>
   <nav class="tabs" role="tablist">
@@ -26,6 +36,13 @@
     <button data-tab="estoque" role="tab">Estoque</button>
     <button data-tab="relatorio" role="tab">Relatório</button>
   </nav>
+
+  <div id="cloudPanel" class="panel cloud hidden">
+    <h2>Este aparelho tem dados que ainda não estão online</h2>
+    <p class="sub">São o estoque e as vendas lançados antes do banco online. Envie para que todos os aparelhos vejam.</p>
+    <button id="uploadLocal">Enviar dados deste aparelho</button>
+    <p class="msg" id="cloudMsg" aria-live="polite"></p>
+  </div>
 
   <section id="caixa">
     <h1>Registrar venda</h1>
@@ -53,7 +70,7 @@
 
   <section id="estoque" class="hidden">
     <h1>Estoque</h1>
-    <p class="sub">O estoque é deste aparelho. Se usar mais de um aparelho, divida as peças entre eles.</p>
+    <p class="sub">O estoque é o mesmo em todos os aparelhos.</p>
     <div class="panel">
       <h2>Ajustar estoque</h2>
       <label for="stockProduct">Produto</label><select id="stockProduct"></select>
@@ -103,22 +120,16 @@
     </div>
 
     <div class="panel">
-      <h2>Vários aparelhos</h2>
-      <label for="deviceName">Nome deste aparelho</label>
+      <h2>Este aparelho</h2>
+      <label for="deviceName">Nome deste aparelho (aparece em cada venda)</label>
       <div class="row"><div class="field"><input id="deviceName" maxlength="40"></div><button id="saveDevice" class="secondary">Salvar nome</button></div>
-      <p class="muted">Para juntar o caixa: salve a cópia de segurança em cada aparelho e, num deles, use “Juntar vendas”. Só as vendas entram no relatório. O estoque deste aparelho não muda.</p>
       <div class="actions">
-        <button id="mergeBtn" class="secondary">Juntar vendas de outro aparelho</button>
+        <button id="syncNow" class="secondary">Sincronizar agora</button>
         <button id="restoreBtn" class="ghost">Restaurar cópia (substitui tudo)</button>
+        <button id="logout" class="ghost">Sair</button>
       </div>
       <input type="file" id="fileInput" accept="application/json,.json" class="hidden">
       <p class="msg" id="fileMsg" aria-live="polite"></p>
-    </div>
-
-    <div class="panel">
-      <h2>Versões anteriores</h2>
-      <p class="muted">O app guarda automaticamente as últimas 10 versões dos dados deste aparelho.</p>
-      <div id="snapshots"></div>
     </div>
   </section>
 </main>

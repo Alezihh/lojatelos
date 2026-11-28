@@ -215,3 +215,47 @@ export function toCSV(sales) {
   rows.push(['TOTAL FATURADO', '', '', '', '', '', '', '', money(sales.reduce((n, s) => n + s.totalCents, 0)), '']);
   return '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
 }
+
+// ---------- sincronização: registros (eventos) ----------
+// O estado é reconstruído aplicando os registros em ordem. Ao reaplicar, nada é recusado:
+// os registros contam o que de fato aconteceu (mesmo que dois aparelhos vendam a última peça).
+const LEGACY_STOCK = { combo: { id: 'adesivo', qty: 3 } };
+
+function bump(products, id, delta) {
+  const map = LEGACY_STOCK[id];
+  const target = map ? map.id : id;
+  const mult = map ? map.qty : 1;
+  return products.map((p) => (p.id === target ? { ...p, stock: p.stock + delta * mult } : p));
+}
+
+export function applyEvent(state, e) {
+  switch (e.type) {
+    case 'snapshot':
+      return migrate(e.state);
+    case 'sale': {
+      if (state.sales.some((s) => s.id === e.sale.id)) return state;
+      const sale = migrate({ version: VERSION, products: [], sales: [e.sale] }).sales[0];
+      let products = state.products;
+      for (const i of sale.items) products = bump(products, i.gift ? ECOBAG_ID : i.id, -i.qty);
+      return { ...state, products, sales: [...state.sales, sale] };
+    }
+    case 'stock': {
+      const p = state.products.find((x) => x.id === e.productId);
+      if (!p) return state;
+      const qty = Number(e.qty) || 0;
+      const stock = e.action === 'set' ? qty : p.stock + (e.action === 'add' ? qty : -qty);
+      return { ...state, products: state.products.map((x) => (x.id === p.id ? { ...x, stock } : x)) };
+    }
+    case 'item': {
+      if (state.products.some((p) => p.id === e.product.id)) return state;
+      const p = e.product;
+      return { ...state, products: [...state.products, { id: String(p.id), name: String(p.name), variant: '', priceCents: Number(p.priceCents) || 0, stock: 0, category: 'outro', custom: true }] };
+    }
+    default:
+      return state;
+  }
+}
+
+export function fold(events, base = freshState()) {
+  return events.reduce(applyEvent, base);
+}

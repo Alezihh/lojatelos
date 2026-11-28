@@ -4,17 +4,20 @@ Caixa do evento: vender, controlar estoque e fechar o relatório. Funciona sem i
 
 ## Onde ficam os dados
 
-Os dados ficam **no navegador de cada aparelho**, sem servidor. Por isso:
+Num banco online (Redis da Upstash, ligado pelo painel do Vercel). Todos os aparelhos veem o mesmo estoque e as mesmas vendas.
 
-- Cada aparelho tem o próprio estoque. Se dois aparelhos vendem juntos, divida as peças entre eles.
-- Para um relatório único, salve a cópia de segurança em cada aparelho e, num deles, use **Relatório → Juntar vendas de outro aparelho**.
-- O app guarda sozinho as últimas 10 versões dos dados (**Relatório → Versões anteriores**).
-- Mesmo assim, salve uma **cópia de segurança** (.json) ao fim de cada dia.
+- Cada venda ou ajuste vira um registro. Vale na hora no aparelho e sobe para o banco quando há internet.
+- Sem internet, o caixa continua vendendo; o topo mostra quantos registros faltam enviar.
+- O acesso pede a senha do caixa (variável `APP_PASSWORD` no Vercel), que fica salva em cada aparelho.
+- "Restaurar cópia" substitui os dados em todos os aparelhos. O histórico continua guardado no banco.
+- Salve uma **cópia de segurança** (.json) ao fim de cada dia.
 
-### Trazer os dados da página antiga (`index.html` da pasta de cima)
+## Configurar no Vercel (uma vez)
 
-1. Na página antiga: **Relatório → Salvar cópia de segurança**.
-2. No app novo: **Relatório → Restaurar cópia** e escolha o arquivo.
+1. Projeto → **Storage** → **Create Database** → **Upstash for Redis** (plano grátis) → ligar ao projeto.
+   Isso cria `KV_REST_API_URL` e `KV_REST_API_TOKEN`.
+2. Projeto → **Settings → Environment Variables** → `APP_PASSWORD` = a senha do caixa.
+3. **Deployments** → publicar de novo (Redeploy).
 
 ## Estrutura
 
@@ -23,8 +26,11 @@ index.html            tela
 css/styles.css        visual
 js/catalog.js         produtos, preços e estoque inicial
 js/domain.js          regras (venda, brinde, estoque, relatório), sem tela
-js/storage.js         salvar no navegador, versões anteriores, nome do aparelho
+js/storage.js         dados antigos deste navegador e nome do aparelho
+js/sync.js            fila de envio, cópia local e sincronização com o banco
 js/app.js             liga as regras à tela
+api/events.js         API no Vercel (ler e gravar registros, com senha)
+api/_lib/             regras da API e acesso ao Redis
 sw.js                 modo offline (ao mudar arquivos, aumente CACHE)
 tests/                testes das regras
 ```
@@ -32,13 +38,8 @@ tests/                testes das regras
 ## Comandos
 
 - `npm test` roda os testes (Node 20 ou mais novo).
-- `npm run dev` abre um servidor local. Abrir o `index.html` direto pelo arquivo não funciona: o app precisa ser servido por um endereço `http`.
+- `npx vercel dev` roda o site e a API localmente (precisa das variáveis acima num `.env.local`).
 
-## Publicar no Vercel
+## Publicar
 
-Dentro desta pasta:
-
-```
-npx vercel login     # uma vez
-npx vercel --prod
-```
+Cada envio para o GitHub (`main`) publica o site no Vercel automaticamente.
