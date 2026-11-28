@@ -1,6 +1,6 @@
 // Regras da loja, sem acesso a tela nem a armazenamento (testáveis em Node).
 // Todas as funções devolvem um estado novo e nunca alteram o recebido.
-import { CATALOG, GIFT_ID, GIFT_NAME, SHIRTS_PER_GIFT } from './catalog.js';
+import { CATALOG, GIFT_ID, GIFT_NAME, SHIRTS_PER_GIFT, ECOBAG_ID } from './catalog.js';
 
 export const VERSION = 2;
 
@@ -29,10 +29,12 @@ export function freshState() {
 // o estoque vem do que foi salvo. Itens criados no aparelho são mantidos.
 function withCatalog(savedProducts) {
   const byId = new Map(savedProducts.map((p) => [p.id, p]));
-  const products = CATALOG.map((c) => {
-    const s = byId.get(c.id);
-    return { ...c, stock: s && isInt(s.stock) ? s.stock : 0 };
-  });
+  const stockOf = (id) => { const s = byId.get(id); return s && isInt(s.stock) ? s.stock : 0; };
+  const products = CATALOG.map((c) => ({
+    ...c,
+    // Versões antigas tinham um estoque separado de ecobags de brinde: soma com o das ecobags.
+    stock: stockOf(c.id) + (c.id === ECOBAG_ID ? stockOf(GIFT_ID) : 0),
+  }));
   const extras = savedProducts
     .filter((p) => p.custom === true && !CATALOG.some((c) => c.id === p.id))
     .map((p) => ({ id: String(p.id), name: String(p.name), variant: String(p.variant || ''), priceCents: p.priceCents, stock: isInt(p.stock) ? p.stock : 0, category: 'outro', custom: true }));
@@ -78,24 +80,30 @@ export function cartSummary(state, cart) {
   };
 }
 
+// Quanto do estoque o carrinho já ocupa (as ecobags de brinde contam nas ecobags).
+export function reserved(state, cart, id) {
+  return (cart[id] || 0) + (id === ECOBAG_ID ? cartSummary(state, cart).gifts : 0);
+}
+
 export function canAdd(state, cart, id) {
   const p = state.products.find((x) => x.id === id);
-  return !!p && p.category !== 'brinde' && (cart[id] || 0) < p.stock;
+  return !!p && reserved(state, cart, id) < p.stock;
 }
 
 // ---------- operações ----------
 export function applySale(state, cart, { payment, device, now = new Date(), id }) {
   const summary = cartSummary(state, cart);
   if (!summary.lines.length) throw new StoreError('Adicione produtos antes de concluir.');
-  for (const l of summary.lines) {
-    if (l.product.stock < l.qty) throw new StoreError(`Estoque insuficiente: ${label(l.product)}.`);
-  }
-  const gift = state.products.find((p) => p.id === GIFT_ID);
-  if (summary.gifts && (!gift || gift.stock < summary.gifts)) {
-    throw new StoreError('Estoque de ecobags de brinde insuficiente para esta venda.');
-  }
   const take = new Map(summary.lines.map((l) => [l.product.id, l.qty]));
-  if (summary.gifts) take.set(GIFT_ID, (take.get(GIFT_ID) || 0) + summary.gifts);
+  if (summary.gifts) take.set(ECOBAG_ID, (take.get(ECOBAG_ID) || 0) + summary.gifts);
+  for (const [id, qty] of take) {
+    const p = state.products.find((x) => x.id === id);
+    if (!p || p.stock < qty) {
+      throw new StoreError(id === ECOBAG_ID && summary.gifts
+        ? `Ecobags insuficientes: esta venda precisa de ${qty} (com ${summary.gifts} de brinde) e há ${p ? p.stock : 0}.`
+        : `Estoque insuficiente: ${label(p)}.`);
+    }
+  }
   const products = state.products.map((p) => (take.has(p.id) ? { ...p, stock: p.stock - take.get(p.id) } : p));
   const items = summary.lines.map((l) => ({ id: l.product.id, name: l.product.name, variant: l.product.variant, qty: l.qty, priceCents: l.product.priceCents, gift: false }));
   if (summary.gifts) items.push({ id: GIFT_ID, name: GIFT_NAME, variant: '', qty: summary.gifts, priceCents: 0, gift: true });

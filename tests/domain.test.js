@@ -13,7 +13,17 @@ test('estado novo tem as camisas lançadas', () => {
   const s = freshState();
   assert.equal(stockOf(s, 'luzeiros_M'), 3);
   assert.equal(stockOf(s, 'umcomele_G'), 1);
-  assert.equal(stockOf(s, 'eco'), 0);
+  assert.equal(stockOf(s, 'eco'), 20);
+  assert.equal(stockOf(s, 'cartela'), 9);
+  assert.equal(stockOf(s, 'adesivo'), 47);
+  assert.equal(stockOf(s, 'bottom'), 30);
+  assert.equal(s.products.some((p) => p.id === 'eco_gift'), false);
+});
+
+test('estoque antigo de ecobags de brinde é somado às ecobags', () => {
+  const s = migrate({ products: [{ id: 'eco', price: 25, stock: 4 }, { id: 'eco_gift', price: 0, stock: 6 }], sales: [] });
+  assert.equal(stockOf(s, 'eco'), 10);
+  assert.equal(stockOf(migrate(s), 'eco'), 10, 'não soma duas vezes');
 });
 
 test('migra dados da página antiga sem perder estoque nem vendas', () => {
@@ -44,21 +54,21 @@ test('rejeita arquivo que não é cópia de segurança', () => {
 });
 
 test('venda baixa estoque e dá 1 ecobag a cada 3 camisas', () => {
-  let s = withStock(freshState(), [['luzeiros_M', 5], ['eco_gift', 2]]);
+  let s = withStock(freshState(), [['luzeiros_M', 5], ['eco', 2]]);
   const cart = { luzeiros_M: 3, cristo_G: 1 };
   assert.equal(cartSummary(s, cart).gifts, 1);
   const { state, sale } = applySale(s, cart, opts());
   assert.equal(stockOf(state, 'luzeiros_M'), 2);
   assert.equal(stockOf(state, 'cristo_G'), 0);
-  assert.equal(stockOf(state, 'eco_gift'), 1);
+  assert.equal(stockOf(state, 'eco'), 1);
   assert.equal(sale.totalCents, 4 * 8700);
   assert.equal(sale.items.find((i) => i.gift).qty, 1);
   assert.equal(stockOf(s, 'luzeiros_M'), 5, 'estado antigo não é alterado');
 });
 
 test('venda falha inteira se faltar estoque ou brinde', () => {
-  const s = withStock(freshState(), [['luzeiros_M', 3], ['eco_gift', 0]]);
-  assert.throws(() => applySale(s, { luzeiros_M: 3 }, opts()), /brinde/);
+  const s = withStock(freshState(), [['luzeiros_M', 3], ['eco', 0]]);
+  assert.throws(() => applySale(s, { luzeiros_M: 3 }, opts()), /Ecobags insuficientes/);
   assert.throws(() => applySale(s, { luzeiros_M: 4 }, opts()), /insuficiente/);
   assert.throws(() => applySale(s, {}, opts()), /Adicione/);
 });
@@ -67,12 +77,14 @@ test('não deixa pôr no carrinho mais do que o estoque, nem o brinde', () => {
   const s = freshState();
   assert.equal(canAdd(s, { umcomele_G: 0 }, 'umcomele_G'), true);
   assert.equal(canAdd(s, { umcomele_G: 1 }, 'umcomele_G'), false);
-  assert.equal(canAdd(s, {}, 'eco_gift'), false);
+  const e = adjustStock(s, 'eco', 'set', 2);
+  assert.equal(canAdd(e, { luzeiros_M: 3, eco: 0 }, 'eco'), true, '1 vai de brinde, sobra 1');
+  assert.equal(canAdd(e, { luzeiros_M: 3, eco: 1 }, 'eco'), false, 'a outra está reservada para o brinde');
 });
 
 test('ajuste de estoque valida quantidade', () => {
   const s = freshState();
-  assert.equal(stockOf(adjustStock(s, 'eco', 'add', 10), 'eco'), 10);
+  assert.equal(stockOf(adjustStock(s, 'eco', 'add', 10), 'eco'), 30);
   assert.equal(stockOf(adjustStock(s, 'luzeiros_M', 'set', 0), 'luzeiros_M'), 0);
   assert.throws(() => adjustStock(s, 'luzeiros_M', 'subtract', 4), StoreError);
   assert.throws(() => adjustStock(s, 'eco', 'add', 1.5), StoreError);
@@ -105,7 +117,7 @@ test('juntar vendas de outro aparelho não duplica e não mexe no estoque', () =
 });
 
 test('relatório soma por pagamento, dia, produto e aparelho', () => {
-  let s = withStock(freshState(), [['eco', 10], ['eco_gift', 5], ['luzeiros_M', 3]]);
+  let s = withStock(freshState(), [['eco', 15], ['luzeiros_M', 3]]);
   s = applySale(s, { eco: 2 }, opts('1', '2026-11-28T15:00:00Z')).state;
   s = applySale(s, { luzeiros_M: 3 }, { ...opts('2', '2026-11-29T15:00:00Z'), payment: 'Dinheiro' }).state;
   const r = buildReport(s.sales);

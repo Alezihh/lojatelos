@@ -1,7 +1,7 @@
 import { PAYMENTS } from './catalog.js';
 import {
   StoreError, formatMoney as money, toCents, productLabel, migrate,
-  cartSummary, canAdd, applySale, adjustStock, addCustomItem, mergeSales, buildReport, toCSV,
+  cartSummary, canAdd, reserved, applySale, adjustStock, addCustomItem, mergeSales, buildReport, toCSV,
 } from './domain.js';
 import { loadState, saveState, readSnapshots, snapshotState, getDevice, setDeviceName, newId, requestPersistence } from './storage.js';
 
@@ -48,11 +48,11 @@ function banner(text) {
 
 // ---------- tela: vender ----------
 function renderProducts() {
-  $('products').innerHTML = state.products.filter((p) => p.category !== 'brinde').map((p) => {
+  $('products').innerHTML = state.products.map((p) => {
     const inCart = cart[p.id] || 0;
     return `<button class="product" data-add="${esc(p.id)}" ${canAdd(state, cart, p.id) ? '' : 'disabled'}>
       <b>${esc(productLabel(p))}</b>
-      <span>${money(p.priceCents)} · Estoque: ${p.stock - inCart}</span>
+      <span>${money(p.priceCents)} · Estoque: ${Math.max(0, p.stock - reserved(state, cart, p.id))}</span>
       ${inCart ? `<span class="incart"> · ${inCart} no carrinho</span>` : ''}
     </button>`;
   }).join('');
