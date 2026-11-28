@@ -1,7 +1,7 @@
 import { PAYMENTS } from './catalog.js';
 import {
   StoreError, formatMoney as money, toCents, productLabel, migrate,
-  cartSummary, canAdd, reserved, applySale, adjustStock, addCustomItem, mergeSales, buildReport, toCSV,
+  cartSummary, canAdd, available, applySale, adjustStock, addCustomItem, mergeSales, buildReport, toCSV,
 } from './domain.js';
 import { loadState, saveState, readSnapshots, snapshotState, getDevice, setDeviceName, newId, requestPersistence } from './storage.js';
 
@@ -52,7 +52,7 @@ function renderProducts() {
     const inCart = cart[p.id] || 0;
     return `<button class="product" data-add="${esc(p.id)}" ${canAdd(state, cart, p.id) ? '' : 'disabled'}>
       <b>${esc(productLabel(p))}</b>
-      <span>${money(p.priceCents)} · Estoque: ${Math.max(0, p.stock - reserved(state, cart, p.id))}</span>
+      <span>${money(p.priceCents)} · Disponível: ${available(state, cart, p.id)}</span>
       ${inCart ? `<span class="incart"> · ${inCart} no carrinho</span>` : ''}
     </button>`;
   }).join('');
@@ -61,7 +61,7 @@ function renderProducts() {
 function renderAddSelect() {
   const sel = $('addProduct');
   const keep = sel.value;
-  const free = (p) => Math.max(0, p.stock - reserved(state, cart, p.id));
+  const free = (p) => available(state, cart, p.id);
   sel.innerHTML = '<option value="">Escolha o produto…</option>' + state.products.map((p) =>
     `<option value="${esc(p.id)}" ${free(p) ? '' : 'disabled'}>${esc(productLabel(p))} — ${money(p.priceCents)} (${free(p)} disp.)</option>`).join('');
   if (keep && state.products.some((p) => p.id === keep && free(p))) sel.value = keep;
@@ -103,9 +103,14 @@ function renderCart() {
 function renderStock() {
   const sel = $('stockProduct');
   const keep = sel.value;
-  sel.innerHTML = state.products.map((p) => `<option value="${esc(p.id)}">${esc(productLabel(p))} — ${p.stock} un.</option>`).join('');
+  sel.innerHTML = state.products.filter((p) => !p.uses).map((p) => `<option value="${esc(p.id)}">${esc(productLabel(p))} — ${p.stock} un.</option>`).join('');
   if (keep && state.products.some((p) => p.id === keep)) sel.value = keep;
   $('stockList').innerHTML = state.products.map((p) => {
+    if (p.uses) {
+      const base = state.products.find((x) => x.id === p.uses.id);
+      const n = Math.floor((base ? base.stock : 0) / p.uses.qty);
+      return `<div class="line"><div><b>${esc(productLabel(p))}</b><div class="muted">${money(p.priceCents)} · usa ${p.uses.qty} ${esc(base ? productLabel(base) : '')}</div></div><span class="${n ? 'pill' : 'zero'}">dá ${n} combo(s)</span></div>`;
+    }
     const cls = p.stock === 0 ? 'zero' : p.stock <= 3 ? 'low' : 'pill';
     return `<div class="line"><div><b>${esc(productLabel(p))}</b>${p.custom ? '<span class="tag">criado aqui</span>' : ''}<div class="muted">${money(p.priceCents)}</div></div><span class="${cls}">${p.stock} un.</span></div>`;
   }).join('');

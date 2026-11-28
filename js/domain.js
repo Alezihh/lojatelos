@@ -33,7 +33,10 @@ function withCatalog(savedProducts) {
   const products = CATALOG.map((c) => ({
     ...c,
     // Versões antigas tinham um estoque separado de ecobags de brinde: soma com o das ecobags.
-    stock: stockOf(c.id) + (c.id === ECOBAG_ID ? stockOf(GIFT_ID) : 0),
+    stock: c.uses ? 0 : stockOf(c.id)
+      + (c.id === ECOBAG_ID ? stockOf(GIFT_ID) : 0)
+      // Combos que tinham estoque próprio viram adesivos soltos (3 por combo), sem perder nenhum.
+      + CATALOG.filter((x) => x.uses && x.uses.id === c.id).reduce((n, x) => n + stockOf(x.id) * x.uses.qty, 0),
   }));
   const extras = savedProducts
     .filter((p) => p.custom === true && !CATALOG.some((c) => c.id === p.id))
@@ -80,28 +83,59 @@ export function cartSummary(state, cart) {
   };
 }
 
-// Quanto do estoque o carrinho já ocupa (as ecobags de brinde contam nas ecobags).
-export function reserved(state, cart, id) {
-  return (cart[id] || 0) + (id === ECOBAG_ID ? cartSummary(state, cart).gifts : 0);
+// De qual estoque cada produto sai: o combo sai dos adesivos soltos.
+function source(p) {
+  return p.uses ? { id: p.uses.id, qty: p.uses.qty } : { id: p.id, qty: 1 };
+}
+
+// Quanto de cada estoque o carrinho consome (inclui as ecobags de brinde).
+export function demand(state, cart) {
+  const s = cartSummary(state, cart);
+  const need = new Map();
+  for (const l of s.lines) {
+    const src = source(l.product);
+    need.set(src.id, (need.get(src.id) || 0) + l.qty * src.qty);
+  }
+  if (s.gifts) need.set(ECOBAG_ID, (need.get(ECOBAG_ID) || 0) + s.gifts);
+  return need;
+}
+
+// Quantas unidades a mais deste produto ainda cabem no carrinho.
+export function available(state, cart, id) {
+  const p = state.products.find((x) => x.id === id);
+  if (!p) return 0;
+  const src = source(p);
+  const base = state.products.find((x) => x.id === src.id);
+  if (!base) return 0;
+  let n = Math.floor((base.stock - (demand(state, cart).get(src.id) || 0)) / src.qty);
+  // Cada 3ª camisa puxa uma ecobag de brinde: confere se ela existe.
+  while (n > 0 && demandFits(state, { ...cart, [id]: (cart[id] || 0) + n }) === false) n -= 1;
+  return Math.max(0, n);
+}
+
+function demandFits(state, cart) {
+  for (const [id, qty] of demand(state, cart)) {
+    const p = state.products.find((x) => x.id === id);
+    if (!p || p.stock < qty) return false;
+  }
+  return true;
 }
 
 export function canAdd(state, cart, id) {
-  const p = state.products.find((x) => x.id === id);
-  return !!p && reserved(state, cart, id) < p.stock;
+  return available(state, cart, id) > 0;
 }
 
 // ---------- operações ----------
 export function applySale(state, cart, { payment, device, now = new Date(), id }) {
   const summary = cartSummary(state, cart);
   if (!summary.lines.length) throw new StoreError('Adicione produtos antes de concluir.');
-  const take = new Map(summary.lines.map((l) => [l.product.id, l.qty]));
-  if (summary.gifts) take.set(ECOBAG_ID, (take.get(ECOBAG_ID) || 0) + summary.gifts);
-  for (const [id, qty] of take) {
-    const p = state.products.find((x) => x.id === id);
+  const take = demand(state, cart);
+  for (const [sid, qty] of take) {
+    const p = state.products.find((x) => x.id === sid);
     if (!p || p.stock < qty) {
-      throw new StoreError(id === ECOBAG_ID && summary.gifts
+      throw new StoreError(sid === ECOBAG_ID && summary.gifts
         ? `Ecobags insuficientes: esta venda precisa de ${qty} (com ${summary.gifts} de brinde) e há ${p ? p.stock : 0}.`
-        : `Estoque insuficiente: ${label(p)}.`);
+        : `Estoque insuficiente: ${p ? label(p) : sid} (precisa de ${qty}, há ${p ? p.stock : 0}).`);
     }
   }
   const products = state.products.map((p) => (take.has(p.id) ? { ...p, stock: p.stock - take.get(p.id) } : p));
@@ -114,6 +148,7 @@ export function applySale(state, cart, { payment, device, now = new Date(), id }
 export function adjustStock(state, id, action, qty) {
   const p = state.products.find((x) => x.id === id);
   if (!p) throw new StoreError('Escolha um produto.');
+  if (p.uses) throw new StoreError(`${label(p)} não tem estoque próprio: ajuste o estoque de ${label(state.products.find((x) => x.id === p.uses.id))}.`);
   if (!Number.isInteger(qty) || qty < 0 || (action !== 'set' && qty < 1)) throw new StoreError('Digite uma quantidade válida.');
   let stock;
   if (action === 'add') stock = p.stock + qty;

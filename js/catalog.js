@@ -25,7 +25,8 @@ export const CATALOG = Object.freeze([
   item('eco', 'Ecobags', 2500, 20),
   item('cartela', 'Cartelas de Adesivo', 1500, 9),
   item('adesivo', 'Adesivo Unidade', 500, 47),
-  item('combo', 'Combo 3 Adesivos', 1200),
+  // O combo não tem estoque próprio: cada combo vendido desconta 3 adesivos soltos.
+  { ...item('combo', 'Combo 3 Adesivos', 1200), uses: { id: 'adesivo', qty: 3 } },
   item('bottom', 'Bottom', 500, 30),
 ].map(Object.freeze));
 

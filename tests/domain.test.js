@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   freshState, migrate, cartSummary, canAdd, applySale, adjustStock, addCustomItem,
-  mergeSales, buildReport, toCSV, toCents, StoreError,
+  mergeSales, buildReport, toCSV, toCents, StoreError, available,
 } from '../js/domain.js';
 
 const stockOf = (s, id) => s.products.find((p) => p.id === id).stock;
@@ -129,4 +129,30 @@ test('relatório soma por pagamento, dia, produto e aparelho', () => {
   assert.deepEqual(r.byProduct[0], ['Camisa Luzeiros M', { qty: 3, totalCents: 26100 }]);
   const csv = toCSV(s.sales);
   assert.match(csv, /"TOTAL FATURADO".*"311,00"/);
+});
+
+test('combo de 3 adesivos custa R$ 12 e desconta 3 adesivos soltos', () => {
+  let s = withStock(freshState(), [['adesivo', 7]]);
+  assert.equal(available(s, {}, 'combo'), 2);
+  assert.equal(available(s, { adesivo: 1 }, 'combo'), 2);
+  assert.equal(available(s, { adesivo: 2 }, 'combo'), 1);
+  assert.equal(available(s, { combo: 2 }, 'adesivo'), 1);
+  const { state, sale } = applySale(s, { combo: 2, adesivo: 1 }, opts());
+  assert.equal(sale.totalCents, 2 * 1200 + 500);
+  assert.equal(stockOf(state, 'adesivo'), 0);
+  assert.equal(stockOf(state, 'combo'), 0);
+  assert.throws(() => applySale(s, { combo: 3 }, opts()), /Adesivo Unidade/);
+  assert.throws(() => adjustStock(s, 'combo', 'add', 1), /não tem estoque próprio/);
+});
+
+test('combos que tinham estoque próprio viram adesivos soltos', () => {
+  const s = migrate({ version: 2, products: [{ id: 'adesivo', priceCents: 500, stock: 10 }, { id: 'combo', priceCents: 1200, stock: 2 }], sales: [] });
+  assert.equal(stockOf(s, 'adesivo'), 16);
+  assert.equal(stockOf(s, 'combo'), 0);
+  assert.equal(stockOf(migrate(s), 'adesivo'), 16, 'não converte duas vezes');
+});
+
+test('3ª camisa só entra se houver ecobag para o brinde', () => {
+  const s = withStock(freshState(), [['luzeiros_M', 3], ['eco', 0]]);
+  assert.equal(available(s, { luzeiros_M: 2 }, 'luzeiros_M'), 0);
 });
