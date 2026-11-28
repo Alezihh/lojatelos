@@ -60,3 +60,6 @@ hr{border:0;border-top:1px solid var(--line);margin:13px 0}
 .grid2{margin-bottom:12px}
 @media(min-width:620px){.productgrid{grid-template-columns:repeat(3,1fr)}.metrics{grid-template-columns:repeat(4,1fr)}.grid2{grid-template-columns:1fr 1fr}}
 @media(prefers-reduced-motion:no-preference){button{transition:transform .08s ease}button:active:not(:disabled){transform:scale(.97)}}
+.addrow .grow{flex:3;min-width:180px}
+.addrow .qtyfield{flex:0 0 90px;min-width:90px}
+.addrow+.msg{margin:6px 0 4px}

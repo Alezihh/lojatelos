@@ -34,6 +34,12 @@
     <div class="panel"><h2>Produtos</h2><div class="productgrid" id="products"></div></div>
     <div class="panel">
       <h2>Venda atual</h2>
+      <div class="row addrow">
+        <div class="field grow"><label for="addProduct">Produto</label><select id="addProduct"></select></div>
+        <div class="field qtyfield"><label for="addQty">Qtd.</label><input type="number" inputmode="numeric" min="1" step="1" id="addQty" value="1"></div>
+        <button id="addToCart">Adicionar</button>
+      </div>
+      <p class="msg" id="addMsg" aria-live="polite"></p>
       <div id="cart"></div>
       <hr>
       <div class="row between">

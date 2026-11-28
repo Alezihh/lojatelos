@@ -58,7 +58,32 @@ function renderProducts() {
   }).join('');
 }
 
+function renderAddSelect() {
+  const sel = $('addProduct');
+  const keep = sel.value;
+  const free = (p) => Math.max(0, p.stock - reserved(state, cart, p.id));
+  sel.innerHTML = '<option value="">Escolha o produto…</option>' + state.products.map((p) =>
+    `<option value="${esc(p.id)}" ${free(p) ? '' : 'disabled'}>${esc(productLabel(p))} — ${money(p.priceCents)} (${free(p)} disp.)</option>`).join('');
+  if (keep && state.products.some((p) => p.id === keep && free(p))) sel.value = keep;
+}
+
+function addToCart() {
+  const id = $('addProduct').value;
+  const qty = Number($('addQty').value);
+  if (!id) return say('addMsg', 'Escolha um produto.', false);
+  if (!Number.isInteger(qty) || qty < 1) return say('addMsg', 'Digite uma quantidade válida.', false);
+  let added = 0;
+  while (added < qty && canAdd(state, cart, id)) { cart[id] = (cart[id] || 0) + 1; added += 1; }
+  const p = state.products.find((x) => x.id === id);
+  if (!added) say('addMsg', `Sem estoque disponível de ${productLabel(p)}.`, false);
+  else if (added < qty) say('addMsg', `Só havia ${added} disponível(is) de ${productLabel(p)}: adicionei ${added}.`, false);
+  else say('addMsg', '');
+  $('addQty').value = '1';
+  renderProducts(); renderCart();
+}
+
 function renderCart() {
+  renderAddSelect();
   const s = cartSummary(state, cart);
   $('cart').innerHTML = s.lines.length ? s.lines.map(({ product: p, qty, subtotalCents }) => `
     <div class="line">
@@ -204,6 +229,8 @@ function bind() {
   });
 
   $('finish').onclick = finishSale;
+  $('addToCart').onclick = addToCart;
+  $('addQty').addEventListener('keydown', (e) => { if (e.key === 'Enter') addToCart(); });
 
   $('adjustStock').onclick = () => guard('stockMsg', () => {
     const qty = Number($('stockQty').value);
