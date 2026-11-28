@@ -21,12 +21,11 @@ function pick(env, suffixes) {
 
 // Explica o que falta, sem mostrar nomes nem valores.
 export function redisDiagnosis(env = process.env) {
-  const names = Object.keys(env);
   const hasUrl = !!pick(env, ['KV_REST_API_URL', 'UPSTASH_REDIS_REST_URL']);
   const hasToken = !!pick(env, ['KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_TOKEN']);
   if (hasUrl && hasToken) return 'ok';
   if (hasUrl || hasToken) return 'Banco encontrado pela metade: falta o endereço ou o token REST do Upstash.';
-  if (names.some((n) => /REDIS_URL$|KV_URL$/.test(n))) return 'Achei um Redis, mas sem acesso REST. Use o "Upstash for Redis" do Marketplace do Vercel.';
+  if (pick(env, ['REDIS_URL', 'KV_URL'])) return 'ok';
   return 'Nenhum banco ligado a este ambiente. Em Storage, ligue o Upstash ao projeto marcando Production e faça Redeploy.';
 }
 
@@ -57,4 +56,29 @@ export function memoryStore() {
     async append(id, json) { if (ids.has(id)) return 0; ids.add(id); list.push(json); return list.length; },
     async list(from) { return list.slice(from); },
   };
+}
+
+// Redis comum (conexão direta, variável REDIS_URL), como o "Redis" do painel do Vercel.
+// A conexão é reaproveitada enquanto a função do Vercel continua quente.
+let tcpClient = null;
+export function redisTcpFromEnv(env = process.env) {
+  const url = pick(env, ['REDIS_URL', 'KV_URL']);
+  if (!url) return null;
+  const client = async () => {
+    if (tcpClient && tcpClient.isOpen) return tcpClient;
+    const { createClient } = await import('redis');
+    tcpClient = createClient({ url, socket: { connectTimeout: 8000 } });
+    tcpClient.on('error', (e) => console.error('Redis:', e.message));
+    await tcpClient.connect();
+    return tcpClient;
+  };
+  return {
+    append: async (id, json) => Number(await (await client()).eval(APPEND, { keys: [EVENTS, IDS], arguments: [id, json] })),
+    list: async (from) => (await client()).lRange(EVENTS, from, -1),
+  };
+}
+
+// Usa o que estiver configurado: Upstash (REST) ou Redis comum.
+export function storeFromEnv(env = process.env) {
+  return redisFromEnv(env) || redisTcpFromEnv(env);
 }

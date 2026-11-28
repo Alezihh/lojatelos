@@ -1,12 +1,12 @@
 import { handle } from './_lib/handler.js';
-import { redisFromEnv, redisDiagnosis } from './_lib/store.js';
+import { storeFromEnv, redisDiagnosis } from './_lib/store.js';
 
 export default async function events(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const [status, body] = await handle(
       { method: req.method, auth: req.headers.authorization, query: req.query || {}, body: req.body },
-      { store: redisFromEnv(), password: process.env.APP_PASSWORD, diagnosis: redisDiagnosis() },
+      { store: storeFromEnv(), password: process.env.APP_PASSWORD, diagnosis: redisDiagnosis() },
     );
     res.status(status).json(body);
   } catch (e) {
