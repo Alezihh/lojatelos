@@ -18,8 +18,8 @@ function validEvent(e) {
 }
 
 // Lógica da API separada do Vercel para poder testar.
-export async function handle({ method, auth, query, body }, { store, password }) {
-  if (!store) return [503, { error: 'Banco de dados não configurado no Vercel.' }];
+export async function handle({ method, auth, query, body }, { store, password, diagnosis }) {
+  if (!store) return [503, { error: diagnosis || 'Banco de dados não configurado no Vercel.' }];
   if (!password) return [503, { error: 'Senha do caixa (APP_PASSWORD) não configurada no Vercel.' }];
   const given = (auth || '').replace(/^Bearer\s+/i, '');
   if (!passwordOk(given, password)) return [401, { error: 'Senha incorreta.' }];

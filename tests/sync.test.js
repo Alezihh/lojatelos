@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handle, passwordOk } from '../api/_lib/handler.js';
-import { memoryStore } from '../api/_lib/store.js';
+import { memoryStore, redisFromEnv, redisDiagnosis } from '../api/_lib/store.js';
 import { freshState, applySale, adjustStock, fold, migrate } from '../js/domain.js';
 
 const PASS = 'senha-teste';
@@ -123,4 +123,13 @@ test('venda feita num aparelho aparece no outro, inclusive feita sem internet', 
   use(cel); await cel.sync.syncNow();
   use(pc); await pc.sync.syncNow();
   assert.equal(use(pc).state().sales.length, 1);
+});
+
+test('acha o banco com ou sem prefixo nos nomes', () => {
+  assert.ok(redisFromEnv({ KV_REST_API_URL: 'https://x', KV_REST_API_TOKEN: 't' }));
+  assert.ok(redisFromEnv({ STORAGE_KV_REST_API_URL: 'https://x', STORAGE_KV_REST_API_TOKEN: 't' }));
+  assert.ok(redisFromEnv({ UPSTASH_REDIS_REST_URL: 'https://x', UPSTASH_REDIS_REST_TOKEN: 't' }));
+  assert.equal(redisFromEnv({ REDIS_URL: 'redis://x' }), null);
+  assert.match(redisDiagnosis({ REDIS_URL: 'redis://x' }), /sem acesso REST/);
+  assert.match(redisDiagnosis({}), /Nenhum banco/);
 });
