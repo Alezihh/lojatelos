@@ -1,6 +1,6 @@
 // Modo offline: responde do cache na hora e atualiza em segundo plano.
 // Ao mudar qualquer arquivo do app, aumente a versão abaixo.
-const CACHE = 'telos-caixa-v5';
+const CACHE = 'telos-caixa-v6';
 const ASSETS = [
   './', './index.html', './css/styles.css',
   './js/app.js', './js/domain.js', './js/storage.js', './js/catalog.js',

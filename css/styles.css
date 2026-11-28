@@ -63,3 +63,4 @@ hr{border:0;border-top:1px solid var(--line);margin:13px 0}
 .addrow .grow{flex:3;min-width:180px}
 .addrow .qtyfield{flex:0 0 90px;min-width:90px}
 .addrow+.msg{margin:6px 0 4px}
+.product.combo{background:#eef0fb;border-color:#c9cff2}

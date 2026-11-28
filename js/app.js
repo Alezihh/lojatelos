@@ -47,7 +47,17 @@ function banner(text) {
 }
 
 // ---------- tela: vender ----------
+// Atalho de combo: para cada produto com preço por grupo (ex.: 3 adesivos por R$ 12),
+// um botão que põe o grupo inteiro no carrinho. Não é um produto: o estoque é o do item.
+const bundled = () => state.products.filter((p) => p.bundle);
+const comboName = (p) => `Combo ${p.bundle.qty} ${p.name.replace(/ Unidade$/, '')}s`;
+const combosFree = (p) => Math.floor(available(state, cart, p.id) / p.bundle.qty);
+
 function renderProducts() {
+  const combos = bundled().map((p) => `<button class="product combo" data-combo="${esc(p.id)}" ${combosFree(p) ? '' : 'disabled'}>
+      <b>${esc(comboName(p))}</b>
+      <span>${p.bundle.qty} por ${money(p.bundle.priceCents)} · Disponível: ${combosFree(p)}</span>
+    </button>`);
   $('products').innerHTML = state.products.map((p) => {
     const inCart = cart[p.id] || 0;
     return `<button class="product" data-add="${esc(p.id)}" ${canAdd(state, cart, p.id) ? '' : 'disabled'}>
@@ -55,7 +65,14 @@ function renderProducts() {
       <span>${money(p.priceCents)} · Disponível: ${available(state, cart, p.id)}</span>
       ${inCart ? `<span class="incart"> · ${inCart} no carrinho</span>` : ''}
     </button>`;
-  }).join('');
+  }).concat(combos).join('');
+}
+
+// Põe `count` grupos de `step` unidades; só entra grupo completo. Devolve quantos grupos entraram.
+function addUnits(id, count, step = 1) {
+  let done = 0;
+  while (done < count && available(state, cart, id) >= step) { cart[id] = (cart[id] || 0) + step; done += 1; }
+  return done;
 }
 
 function renderAddSelect() {
@@ -63,8 +80,9 @@ function renderAddSelect() {
   const keep = sel.value;
   const free = (p) => available(state, cart, p.id);
   sel.innerHTML = '<option value="">Escolha o produto…</option>' + state.products.map((p) =>
-    `<option value="${esc(p.id)}" ${free(p) ? '' : 'disabled'}>${esc(productLabel(p))} — ${money(p.priceCents)} (${free(p)} disp.)</option>`).join('');
-  if (keep && state.products.some((p) => p.id === keep && free(p))) sel.value = keep;
+    `<option value="${esc(p.id)}" ${free(p) ? '' : 'disabled'}>${esc(productLabel(p))} — ${money(p.priceCents)} (${free(p)} disp.)</option>`).join('')
+    + bundled().map((p) => `<option value="combo:${esc(p.id)}" ${combosFree(p) ? '' : 'disabled'}>${esc(comboName(p))} — ${p.bundle.qty} por ${money(p.bundle.priceCents)} (${combosFree(p)} disp.)</option>`).join('');
+  if (keep && [...sel.options].some((o) => o.value === keep && !o.disabled)) sel.value = keep;
 }
 
 function addToCart() {
@@ -72,11 +90,13 @@ function addToCart() {
   const qty = Number($('addQty').value);
   if (!id) return say('addMsg', 'Escolha um produto.', false);
   if (!Number.isInteger(qty) || qty < 1) return say('addMsg', 'Digite uma quantidade válida.', false);
-  let added = 0;
-  while (added < qty && canAdd(state, cart, id)) { cart[id] = (cart[id] || 0) + 1; added += 1; }
-  const p = state.products.find((x) => x.id === id);
-  if (!added) say('addMsg', `Sem estoque disponível de ${productLabel(p)}.`, false);
-  else if (added < qty) say('addMsg', `Só havia ${added} disponível(is) de ${productLabel(p)}: adicionei ${added}.`, false);
+  const isCombo = id.startsWith('combo:');
+  const p = state.products.find((x) => x.id === (isCombo ? id.slice(6) : id));
+  if (!p) return say('addMsg', 'Escolha um produto.', false);
+  const name = isCombo ? comboName(p) : productLabel(p);
+  const added = addUnits(p.id, qty, isCombo ? p.bundle.qty : 1);
+  if (!added) say('addMsg', `Sem estoque disponível de ${name}.`, false);
+  else if (added < qty) say('addMsg', `Só havia ${added} disponível(is) de ${name}: adicionei ${added}.`, false);
   else say('addMsg', '');
   $('addQty').value = '1';
   renderProducts(); renderCart();
@@ -220,6 +240,7 @@ function bind() {
     const d = t.dataset;
     if (d.tab) showTab(d.tab);
     else if (d.add && canAdd(state, cart, d.add)) { cart[d.add] = (cart[d.add] || 0) + 1; renderProducts(); renderCart(); }
+    else if (d.combo) { const p = state.products.find((x) => x.id === d.combo); if (p && addUnits(p.id, 1, p.bundle.qty)) { renderProducts(); renderCart(); } }
     else if (d.plus && canAdd(state, cart, d.plus)) { cart[d.plus] += 1; renderProducts(); renderCart(); }
     else if (d.minus) { cart[d.minus] -= 1; if (cart[d.minus] <= 0) delete cart[d.minus]; renderProducts(); renderCart(); }
     else if (d.snap !== undefined) {
